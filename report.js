@@ -63,8 +63,33 @@ window.FieldReport = (() => {
     const contact = phone ? `<span class="report-phone">전화 ${dial ? `<a href="tel:${esc(dial)}">${esc(phone)}</a>` : esc(phone)}</span>` : '';
     return `<footer class="report-footer"><p class="author-contact">작성자: ${esc(author)} ${contact}</p><p class="report-update">최종 업데이트: ${esc(d.updated || '-')}</p></footer>`;
   }
+  // 모든 등록 사진을 인쇄 전용 사진대지에 4장씩 순서대로 배치한다.
+  function printPhotoPages(photos) {
+    const items=(photos || []).filter(p=>p && safePhoto(p.src));
+    if(!items.length) return '';
+    const total=Math.ceil(items.length/4);
+    return Array.from({length:total},(_,page)=>`<section class="print-photo-page" aria-label="현장사진대지 ${page+1}">
+      <div class="print-sheet-heading"><h2>현장사진대지</h2><span>${page+1} / ${total} · 총 ${items.length}장</span></div>
+      <div class="print-photo-grid">${items.slice(page*4,page*4+4).map((p,i)=>`<figure class="print-sheet-photo"><img src="${esc(p.src)}" alt="${esc(p.caption || '현장사진 '+(page*4+i+1))}"><figcaption><b>사진 ${String(page*4+i+1).padStart(2,'0')}</b>${p.caption?' · '+esc(p.caption):''}</figcaption></figure>`).join('')}</div>
+    </section>`).join('');
+  }
   const chromeCss = `
 /* 지원출동 원본 헤더/푸터 기반 공통 스타일 */
+/* V2.4: 본문은 유지하고 인쇄 시에만 별도 A4 사진대지를 추가한다. */
+.print-photo-page{display:none!important}
+@media print{
+ .photo-strip{display:none!important}
+ .print-photo-page{display:block!important;page-break-before:always;break-before:page;page-break-inside:avoid;break-inside:avoid;box-sizing:border-box;width:100%;height:252mm;padding:0;color:#131416;background:#fff}
+ .print-sheet-heading{display:flex;align-items:baseline;justify-content:space-between;gap:4mm;border-bottom:1px solid #cdd1d5;padding-bottom:3mm;margin-bottom:5mm}
+ .print-sheet-heading h2{font-size:16pt;line-height:1.3;margin:0;color:#131416}
+ .print-sheet-heading span{font-size:10pt;color:#464c53;white-space:nowrap}
+ .print-photo-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(2,113mm);gap:5mm}
+ .print-sheet-photo{margin:0;min-width:0;min-height:0;border:1px solid #cdd1d5;border-radius:2mm;padding:3mm;display:flex;flex-direction:column;gap:2mm;overflow:hidden;break-inside:avoid;page-break-inside:avoid}
+ .print-sheet-photo img{display:block;width:100%;height:0;flex:1 1 0;min-height:0;object-fit:contain;object-position:center}
+ .print-sheet-photo figcaption{flex:0 0 auto;max-height:22mm;overflow:hidden;overflow-wrap:anywhere;white-space:pre-wrap;font-size:10pt;line-height:1.35;color:#131416}
+ .print-sheet-photo figcaption b{color:#0b50d0}
+}
+
 header.report-header{background:#052b57;color:#fff;border-bottom:1px solid #032041;font-family:'Pretendard GOV','Pretendard',-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Malgun Gothic','Noto Sans KR',sans-serif}
 header.report-header .wrap{height:56px;min-height:56px;padding:0 24px;display:flex;flex-wrap:nowrap;align-items:center;justify-content:space-between;gap:16px;max-width:1248px;margin:auto}
 header.report-header .report-brand{font-size:17px;font-weight:700;line-height:1.4;margin:0;white-space:nowrap}
@@ -178,6 +203,7 @@ footer.report-footer .report-update{font-size:13px;color:#6d7882;font-variant-nu
             </div>
           </section>
           ${footerHtml}
+          ${printPhotoPages(photos)}
         </main>
       `;
     }
@@ -266,6 +292,7 @@ footer.report-footer .report-update{font-size:13px;color:#6d7882;font-variant-nu
           </section>
         ` : ''}
         ${footerHtml}
+          ${printPhotoPages(photos)}
       </main>
     `;
   }
@@ -332,5 +359,5 @@ footer.report-footer .report-update{font-size:13px;color:#6d7882;font-variant-nu
   }
 
   async function printReady(){await Promise.all(Array.from(document.images).map(im=>im.decode().catch(()=>{})));window.print();}
-  return { render, mount, safePhoto, printReady, reportHeader, reportFooter, chromeCss, authorName, phoneDisplay, formatDateTime, formatInlineTime };
+  return { render, mount, safePhoto, printReady, reportHeader, reportFooter, chromeCss, authorName, phoneDisplay, formatDateTime, formatInlineTime, printPhotoPages };
 })();

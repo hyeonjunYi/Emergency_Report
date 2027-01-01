@@ -99,7 +99,7 @@ const falseAlarmGroups = [
 
 const supportGroups = [
  ['01 · 보고서 기본정보', [['title','보고서 제목'],['subtitle','제목 설명'],['dispatch','출동 지령'],['status','대응상황','select'],['author','작성자'],['phone','작성자 연락처']]],
- ['02 · 발생장소 및 현황', [['address','주소 (발생장소)'],['target_vehicle','대상물'],['injury','인명피해','textarea'],['situation','재난상황','textarea'],['cause','원인','textarea']]],
+ ['02 · 발생장소 및 현황', [['address','주소 (발생장소)'],['jurisdiction','관할소방서'],['target_vehicle','대상물'],['injury','인명피해','textarea'],['situation','재난상황','textarea'],['cause','원인','textarea']]],
  ['03 · 출동 및 대응', [['knockdown','초진 시각'],['out','완진 시각'],['support_unit','지원 출동대'],['support_members','출동대원'],['activity','세부 활동사항','textarea']]]
 ];
 const groupsFor=t=>t==='support'?supportGroups:t==='false_alarm'?falseAlarmGroups:fireGroups;
@@ -139,6 +139,10 @@ function normalize(d){
     const st=String(d.status||'').replace(/\s/g,'');
     clean.status=['진압중','초진','완진'].includes(st)?st:st==='진행중'?'진압중':'';
     if(!clean.dispatch && typeof d.statusTime==='string') clean.dispatch=d.statusTime;
+    // 기존에 입력한 시각은 보존하고 비어 있는 시각만 현재 KST로 채운다.
+    const now=formatKST();
+    if(!clean.knockdown.trim()) clean.knockdown=now;
+    if(!clean.out.trim()) clean.out=now;
   }
   clean.photos=Array.isArray(d.photos)?d.photos.filter(p=>p&&typeof p.caption==='string'&&/^data:image\/(jpeg|png|webp);base64,/.test(p.src)&&FieldReport.safePhoto(p.src)).slice(0,8).map(p=>({src:p.src,caption:p.caption})):[];
   return clean;
@@ -401,7 +405,7 @@ async function publishToGitHub(docHtml, reportTitle) {
 }
 
 try {
-  [sample,css,reportCode,supportCss]=await Promise.all(['default.json','style.css','report.js','support-style.css'].map(async(u,i)=>{const r=await fetch(u+'?v=2.1');if(!r.ok)throw Error('필수 파일을 불러오지 못했습니다: '+u);return i===0?r.json():r.text();}));
+  [sample,css,reportCode,supportCss]=await Promise.all(['default.json','style.css','report.js','support-style.css'].map(async(u,i)=>{const r=await fetch(u+'?v=2.4');if(!r.ok)throw Error('필수 파일을 불러오지 못했습니다: '+u);return i===0?r.json():r.text();}));
 } catch(e){msg(e.message);return;}
 let saved;
 try{db=await openDB();saved=await readDB();}catch{storageOK=false;}
