@@ -23,14 +23,14 @@ window.FieldReport = (() => {
       const timePart = m[2] + (m[3] ? ` ${m[3]}` : '');
       return `
         <span class="time-wrap" style="display:flex;flex-direction:column;gap:1px;">
-          <span class="time-main" style="font-size:24px;font-weight:800;line-height:1.2;color:var(--link, #0B50D0);font-variant-numeric:tabular-nums;">${timePart}</span>
-          <span class="date-sub" style="font-size:12px;font-weight:500;color:var(--fg2, #464C53);">${datePart}</span>
+          <span class="time-main" style="font-size:24px;font-weight:800;line-height:1.2;color:var(--link, #0B50D0);font-variant-numeric:tabular-nums;">${esc(timePart)}</span>
+          <span class="date-sub" style="font-size:12px;font-weight:500;color:var(--fg2, #464C53);">${esc(datePart)}</span>
         </span>
       `.trim();
     }
     // 이미 시각만 있는 경우 (예: 05:49)
     if (/^\d{1,2}:\d{2}/.test(str)) {
-      return `<span class="time-main" style="font-size:24px;font-weight:800;line-height:1.2;color:var(--link, #0B50D0);">${str}</span>`;
+      return `<span class="time-main" style="font-size:24px;font-weight:800;line-height:1.2;color:var(--link, #0B50D0);">${esc(str)}</span>`;
     }
     return esc(str);
   }
@@ -45,6 +45,42 @@ window.FieldReport = (() => {
     }
     return esc(str);
   }
+
+  // 세 가지 보고 유형에서 동일한 기관 헤더와 작성자 푸터를 사용한다.
+  const authorName = value => String(value ?? '').trim().replace(/^(?:계룡소방서\s*)?현장대응단\s*/, '');
+  function phoneDisplay(value) {
+    const text = String(value ?? '').trim();
+    const digits = text.replace(/\D/g, '');
+    return /^010\d{8}$/.test(digits) ? digits.replace(/^(010)(\d{4})(\d{4})$/, '$1-$2-$3') : text;
+  }
+  function reportHeader(printAction) {
+    return `<header class="report-header"><div class="wrap"><b class="report-brand">계룡소방서 <span>현장대응단</span></b><span class="report-badge">현장상황보고</span><button type="button" onclick="${printAction}">인쇄 / PDF</button></div></header>`;
+  }
+  function reportFooter(d) {
+    const author = authorName(d.author) || '-';
+    const phone = phoneDisplay(d.phone);
+    const dial = phone.replace(/[^0-9+]/g, '');
+    const contact = phone ? `<span class="report-phone">전화 ${dial ? `<a href="tel:${esc(dial)}">${esc(phone)}</a>` : esc(phone)}</span>` : '';
+    return `<footer class="report-footer"><p class="author-contact">작성자: ${esc(author)} ${contact}</p><p class="report-update">최종 업데이트: ${esc(d.updated || '-')}</p></footer>`;
+  }
+  const chromeCss = `
+/* 지원출동 원본 헤더/푸터 기반 공통 스타일 */
+header.report-header{background:#052b57;color:#fff;border-bottom:1px solid #032041;font-family:'Pretendard GOV','Pretendard',-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Malgun Gothic','Noto Sans KR',sans-serif}
+header.report-header .wrap{height:56px;min-height:56px;padding:0 24px;display:flex;flex-wrap:nowrap;align-items:center;justify-content:space-between;gap:16px;max-width:1248px;margin:auto}
+header.report-header .report-brand{font-size:17px;font-weight:700;line-height:1.4;margin:0;white-space:nowrap}
+header.report-header .report-brand span{display:inline;font-weight:400;color:#d6e0eb;margin-left:8px;font-size:inherit}
+header.report-header .report-badge{display:inline-block;white-space:nowrap;font-size:12px;font-weight:600;line-height:1.5;margin:0 auto 0 0;padding:3px 10px;border-radius:12px;background:rgba(255,255,255,.18);color:#fff}
+header.report-header button{flex-shrink:0;white-space:nowrap;font-size:15px;min-height:44px;height:auto;padding:0 18px;border:1px solid #cdd1d5;border-radius:6px;background:#fff;color:#131416;line-height:1.55}
+footer.report-footer{background:none;color:#6d7882;border-radius:0;border:none;margin:0;padding:24px 0 32px;font-size:13px;line-height:1.55;font-family:'Pretendard GOV','Pretendard',-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Malgun Gothic','Noto Sans KR',sans-serif;break-inside:avoid}
+footer.report-footer p{margin:6px 0 0}
+footer.report-footer .author-contact{font-size:15px;color:#464c53;display:flex;align-items:baseline;gap:4px 12px;flex-wrap:wrap}
+footer.report-footer .report-phone{display:inline-block;margin:0;color:#6d7882;white-space:nowrap}
+footer.report-footer a{color:#0b50d0;text-decoration:underline;font-variant-numeric:tabular-nums}
+footer.report-footer .report-update{font-size:13px;color:#6d7882;font-variant-numeric:tabular-nums}
+@media(max-width:900px){header.report-header .wrap{padding:0 20px}}
+@media(max-width:520px){header.report-header .wrap{height:auto;min-height:56px;padding:6px 16px;gap:8px}header.report-header .report-brand{font-size:15px}header.report-header .report-brand span{display:block;margin:0;font-size:13px}header.report-header .report-badge{font-size:11px;padding:3px 7px}header.report-header button{font-size:12px;padding:0 9px;min-height:36px}footer.report-footer .author-contact{font-size:14px}}
+@media print{header.report-header{background:#fff;color:#111;border-bottom:1px solid #cdd1d5}header.report-header .wrap{height:auto!important;min-height:22px!important;padding:0;gap:0}header.report-header .report-brand{font-size:14px;color:#111}header.report-header .report-brand span{display:inline;color:#6d7882;font-size:inherit;margin-left:8px}header.report-header .report-badge,header.report-header button{display:none!important}footer.report-footer{padding:10px 0;margin:0;background:none;color:#6d7882;font-size:9px}footer.report-footer .author-contact{font-size:10px}footer.report-footer .report-update{font-size:9px}}
+`;
 
   function render(d) {
     const isFalse = d.reportType === 'false_alarm';
@@ -61,15 +97,7 @@ window.FieldReport = (() => {
       return `<div><small>${label}</small><strong style="display:block;margin-top:6px;">${content}</strong></div>`;
     };
 
-    /* 1번 요청: 모바일에서도 버튼이 내려가지 않고 우측에 작게 표시되는 공통 헤더 */
-    const headerHtml = `
-      <header>
-        <div class="wrap" style="min-height:44px;padding:6px 16px;display:flex;align-items:center;justify-content:space-between;flex-wrap:nowrap;gap:8px;">
-          <b style="font-size:16px;font-weight:700;margin:0;white-space:nowrap;width:auto;">현장상황보고</b>
-          <button onclick="window.print()" style="min-height:28px;height:28px;padding:2px 8px;font-size:11px;white-space:nowrap;flex-shrink:0;border-radius:4px;cursor:pointer;">인쇄 / PDF</button>
-        </div>
-      </header>
-    `;
+    const headerHtml = reportHeader('FieldReport.printReady()');
 
     /* 현장 위치 지도 */
     const locationMap = d.address && d.address !== '-' ? `
@@ -90,6 +118,7 @@ window.FieldReport = (() => {
       <section class="gallery" id="galleryContainer" aria-label="현장기록사진" style="${isFalse ? 'height:320px;' : ''}">
         <img id="scene" src="${esc(photos[0].src)}" alt="${esc(photos[0].caption)}">
         <div class="photo-shade"></div>
+        <figure class="print-photo"><img src="${esc(photos[0].src)}" alt="${esc(photos[0].caption)}"><figcaption>${esc(photos[0].caption)}</figcaption></figure>
         <div class="photo-caption" style="${isFalse ? 'bottom:14px;left:14px;' : ''}">
           <span style="${isFalse ? 'font-size:12px;' : ''}">현장기록사진 <b id="photoCount">01 / ${String(photos.length).padStart(2, '0')}</b></span>
           <p id="caption" style="${isFalse ? 'font-size:14px;margin:4px 0 0;' : ''}">${esc(photos[0].caption)}</p>
@@ -102,19 +131,7 @@ window.FieldReport = (() => {
       </section>
     ` : (isFalse ? '' : '<section class="panel">현장사진 등록 전</section>');
 
-/* 공통 푸터 */
-    const footerHtml = `
-      <footer>
-        <div class="signoff" style="${isFalse ? 'font-size:13px;' : ''}">
-          <b>${e('unit')}</b>
-          <span class="author-info">
-            <strong>작성자 · ${e('author')}</strong>
-            <a href="tel:${e('phone')}" class="phone-link" style="${isFalse ? 'padding:2px 8px;font-size:12px;' : ''}">📞 ${e('phone')}</a>
-          </span>
-        </div>
-        <p style="${isFalse ? 'font-size:11px;margin-top:6px;' : 'font-size:13px;color:inherit;margin:12px 0 0;'};">${isFalse ? '오인출동 현장상황보고' : '화재조사 초기 현장상황보고'} · 보고 기준 ${formatInlineTime(d.updated)}</p>
-      </footer>
-    `;
+    const footerHtml = reportFooter(d);
 
     /* 1. 오인출동 보고서 */
     if (isFalse) {
@@ -310,8 +327,10 @@ window.FieldReport = (() => {
       galleryContainer.onmouseleave = () => { if (isPlaying) startAuto(); };
     }
 
+    window.addEventListener("beforeprint", stopAuto, {once:true});
     startAuto();
   }
 
-  return { render, mount, safePhoto };
+  async function printReady(){await Promise.all(Array.from(document.images).map(im=>im.decode().catch(()=>{})));window.print();}
+  return { render, mount, safePhoto, printReady, reportHeader, reportFooter, chromeCss, authorName, phoneDisplay };
 })();

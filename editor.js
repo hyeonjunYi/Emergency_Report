@@ -2,6 +2,10 @@
 'use strict';
 const $=id=>document.getElementById(id),key='gyeryong-field-v9:'+location.pathname.replace(/[^/]*$/,'');
 const ghKey='gyeryong-gh-config-v1';
+const DB='emergency-report-v2';
+const typeNames={fire:'화재',false_alarm:'오인신고',support:'타 관내 지원출동'};
+let db, drafts={}, activeType='fire', saveQueue=Promise.resolve(), saveVersion=0, storageOK=true, initialized=false;
+const validType=t=>Object.hasOwn(typeNames,t)?t:'fire';
 
 function openGhModal(){
   let saved={};
@@ -93,18 +97,55 @@ const falseAlarmGroups = [
   ]]
 ];
 
-let allFieldNames = Array.from(new Set([
-  ...fireGroups.flatMap(g => g[1].map(f => f[0])),
-  ...falseAlarmGroups.flatMap(g => g[1].map(f => f[0]))
-]));
-
-let photos = [], sample, css, reportCode, busy = false;
+const supportGroups = [
+ ['01 · 보고서 기본정보', [['title','보고서 제목'],['subtitle','제목 설명'],['statusTime','발생일시'],['status','대응상황','select'],['author','작성자'],['phone','작성자 연락처']]],
+ ['02 · 발생장소 및 현황', [['address','주소 (발생장소)'],['target_vehicle','대상물'],['injury','인명피해','textarea'],['situation','재난상황','textarea'],['cause','원인','textarea']]],
+ ['03 · 출동 및 대응', [['dispatch','출동지령 일시'],['support_unit','지원 출동대'],['support_members','출동대원'],['activity','세부 활동사항','textarea']]]
+];
+const groupsFor=t=>t==='support'?supportGroups:t==='false_alarm'?falseAlarmGroups:fireGroups;
+const fieldsFor=t=>groupsFor(t).flatMap(g=>g[1].map(f=>f[0]));
+let photos = [], sample, css, reportCode, supportCss, busy = false;
 const msg = t => { $('message').textContent = t; $('message').scrollIntoView({block:'nearest'}); };
-
+const notice = t => {$('draftNotice').textContent=t;};
+function openDB(){return new Promise((resolve,reject)=>{const q=indexedDB.open(DB,1);q.onupgradeneeded=()=>q.result.createObjectStore('drafts');q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);q.onblocked=()=>reject(Error('다른 탭에서 저장소를 사용 중입니다.'));});}
+function readDB(){return new Promise((resolve,reject)=>{const tx=db.transaction('drafts','readonly');const q=tx.objectStore('drafts').get(key);q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);});}
+function writeDB(value){return new Promise((resolve,reject)=>{const tx=db.transaction('drafts','readwrite');tx.objectStore('drafts').put(value,key);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||Error('저장 중단'));});}
+function persist(){
+  const version=++saveVersion;
+  const snapshot={activeType,drafts:{...drafts}};
+  // Queue writes in order; each draft contains an independent snapshot including photos.
+  notice(`${typeNames[activeType]} · 임시저장 중…`);
+  saveQueue=saveQueue.catch(()=>{}).then(async()=>{
+    if(!db)throw Error('IndexedDB 사용 불가');
+    await writeDB(snapshot);
+    storageOK=true;
+    if(version===saveVersion)notice(`${typeNames[activeType]} · 사진 포함 임시저장 완료`);
+  }).catch(()=>{storageOK=false;if(version===saveVersion)notice('⚠ 임시저장 실패: 백업(.json)을 저장해 주세요.');});
+  return saveQueue;
+}
+function invalidatePreview(){ $('previewArea').hidden=true; $('previewFrame').removeAttribute('srcdoc'); }
+function normalize(d){
+  if(!d||typeof d!=='object'||Array.isArray(d))throw Error('올바른 보고서 백업이 아닙니다.');
+  if(d.fields && typeof d.fields==='object'){
+    const f=d.fields;
+    d={...f,reportType:'support',target_vehicle:f.target,injury:f.casualties,cause:f.damage,support_unit:f.unit,support_members:f.crew,photos:d.photos};
+  }
+  const t=validType(d.reportType||((d.kind||'').includes('오인')?'false_alarm':'fire'));
+  const clean={reportType:t,photos:[]};
+  for(const k of fieldsFor(t))clean[k]=typeof d[k]==='string'?d[k]:'';
+  clean.author=FieldReport.authorName(clean.author);
+  clean.phone=FieldReport.phoneDisplay(clean.phone);
+  if(t==='support'){
+    const st=String(d.status||'').replace(/\s/g,'');
+    clean.status=['진압중','초진','완진'].includes(st)?st:st==='진행중'?'진압중':'';
+  }
+  clean.photos=Array.isArray(d.photos)?d.photos.filter(p=>p&&typeof p.caption==='string'&&/^data:image\/(jpeg|png|webp);base64,/.test(p.src)&&FieldReport.safePhoto(p.src)).slice(0,8).map(p=>({src:p.src,caption:p.caption})):[];
+  return clean;
+}
 function buildForm(type) {
   const root = $('fields');
   root.replaceChildren();
-  const currentGroups = (type === 'false_alarm') ? falseAlarmGroups : fireGroups;
+  const currentGroups = groupsFor(type);
   
   currentGroups.forEach(([title, fields]) => {
     const sec = document.createElement('section');
@@ -121,10 +162,13 @@ function buildForm(type) {
       l.id = 'field-wrap-' + name;
       l.style.cssText = 'display: block; font-size: 13px; font-weight: 500;';
       l.textContent = label;
-      const input = document.createElement(type === 'textarea' ? 'textarea' : 'input');
+      const input = document.createElement(type === 'textarea' ? 'textarea' : type === 'select' ? 'select' : 'input');
       input.id = 'f-' + name;
       input.style.cssText = 'width: 100%; min-height: ' + (type === 'textarea' ? '64px' : '36px') + '; margin-top: 4px; padding: 6px 10px; font-size: 14px;';
+      if(type==='select'){for(const v of ['', '진압중','초진','완진']){const opt=document.createElement('option');opt.value=v;opt.textContent=v||'대응상황 선택';input.append(opt);}}
+      if(name==='phone')input.inputMode='tel';
       input.oninput = changed;
+      if(type==='select')input.onchange=changed;
       l.append(input);
       grid.append(l);
     });
@@ -134,114 +178,57 @@ function buildForm(type) {
 }
 
 function changed() {
+  if(!initialized)return;
   if ($('f-updated')) $('f-updated').value = formatKST();
-  const d = collect();
-  delete d.photos;
-  try { localStorage.setItem(key, JSON.stringify(d)); } catch {}
+  drafts[activeType]=collect();
+  invalidatePreview();
+  return persist();
 }
-
 function collect() {
-  const selectedType = $('reportTypeVal')?.value || 'fire';
-  const data = {
-    reportType: selectedType,
-    photos: photos.map(p => ({ ...p }))
-  };
-  allFieldNames.forEach(k => {
-    data[k] = $('f-' + k) ? $('f-' + k).value : (window._formData?.[k] || '');
-  });
+  const data={reportType:activeType,photos:photos.map(p=>({...p}))};
+  for(const k of fieldsFor(activeType))data[k]=$('f-'+k)?.value||'';
   return data;
 }
-
-function fill(d) {
-  window._formData = { ...d };
-  const type = d.reportType || ((d.kind && d.kind.includes('오인')) ? 'false_alarm' : 'fire');
-  setReportType(type);
-
-  allFieldNames.forEach(k => {
-    if ($('f-' + k)) {
-      $('f-' + k).value = typeof d[k] === 'string' ? d[k] : '';
-    }
-  });
-
-  if ($('f-updated')) $('f-updated').value = formatKST();
-
-  photos = Array.isArray(d.photos)
-    ? d.photos.filter(p => p && typeof p.caption === 'string' && FieldReport.safePhoto(p.src)).slice(0, 8)
-    : [];
+function fill(raw) {
+  const d=normalize(raw);
+  activeType=d.reportType;
+  setReportType(activeType);
+  for(const k of fieldsFor(activeType))$('f-'+k).value=d[k]||'';
+  photos=d.photos;
   draw();
-  changed();
+  if(initialized)changed();
 }
-
 function setReportType(type) {
-  $('reportTypeVal').value = type;
-  const isFalse = (type === 'false_alarm');
-  const btnFire = $('btnTypeFire');
-  const btnFalse = $('btnTypeFalse');
-  if(btnFire && btnFalse) {
-    if(isFalse) {
-      btnFalse.style.background = 'var(--primary)';
-      btnFalse.style.color = '#fff';
-      btnFalse.style.borderColor = 'var(--primary)';
-      btnFire.style.background = 'var(--muted)';
-      btnFire.style.color = 'var(--fg)';
-      btnFire.style.borderColor = 'var(--border)';
-    } else {
-      btnFire.style.background = 'var(--primary)';
-      btnFire.style.color = '#fff';
-      btnFire.style.borderColor = 'var(--primary)';
-      btnFalse.style.background = 'var(--muted)';
-      btnFalse.style.color = 'var(--fg)';
-      btnFalse.style.borderColor = 'var(--border)';
-    }
+  $('reportTypeVal').value=type;
+  for(const [t,id] of Object.entries({fire:'btnTypeFire',false_alarm:'btnTypeFalse',support:'btnTypeSupport'})){
+    const b=$(id),selected=t===type;
+    b.style.background=selected?'var(--primary)':'var(--muted)';
+    b.style.color=selected?'#fff':'var(--fg)';
+    b.style.borderColor=selected?'var(--primary)':'var(--border)';
+    b.setAttribute('aria-pressed',String(selected));
   }
   buildForm(type);
 }
-
-function fresh() {
-    const currentTime = formatKST();
-    const selectedType = $('reportTypeVal')?.value || 'fire';
-    const isFalse = (selectedType === 'false_alarm');
-
-    fill({
-      reportType: selectedType,
-      title: '',                                   // 제목 공란
-      dispatch: currentTime,
-      arrival: currentTime,
-      knockdown: isFalse ? '-' : currentTime,      // 초진 시각 현재시각
-      out: isFalse ? '-' : currentTime,            // 완진 시각 현재시각
-      updated: currentTime,
-      unit: '계룡소방서 현장대응단',
-      author: '현장대응단 소방장 이현준',
-      phone: '010-4200-9870',
-      status: isFalse ? '상황종료' : '진압 중',
-      address: '',
-      target_vehicle: '',
-      first_crew: '',
-      extra_crew: '',
-      support_crew: '',
-      agency: '',
-      crew_single: '',
-      situation: '',
-      injury: isFalse ? '없음' : '확인 중',
-      damage: isFalse ? '없음' : '',
-      loss: isFalse ? '0원' : '산정 중',            // 재산피해 산정 중
-      origin: isFalse ? '-' : '조사 중',           // 발화지점 조사 중
-      cause: isFalse ? '-' : '조사 중',            // 화재원인 조사 중
-      photos: []
-    });
-  }
-if($('btnTypeFire')) $('btnTypeFire').onclick = () => {
-  const cur = collect();
-  cur.reportType = 'fire';
-  if(cur.title.includes('오인출동')) { cur.title = ''; cur.status = '진압 중'; }
-  fill(cur);
-};
-if($('btnTypeFalse')) $('btnTypeFalse').onclick = () => {
-  const cur = collect();
-  cur.reportType = 'false_alarm';
-  if(!cur.title || cur.title.includes('화재 초기')) { cur.title = ''; cur.status = '상황종료'; cur.kind = '오인신고'; }
-  fill(cur);
-};
+function blank(type, previous={}){
+ const now=formatKST(),isFalse=type==='false_alarm';
+ const d={reportType:type,title:'',dispatch:now,arrival:now,knockdown:now,out:now,updated:now,statusTime:now,unit:sample.unit,author:previous.author||sample.author,phone:previous.phone||sample.phone,status:isFalse?'상황종료':type==='support'?'진압중':'진압 중',subtitle:'지원출동',injury:isFalse?'없음':'확인 중',loss:'산정 중',origin:'조사 중',cause:'조사 중',photos:[]};
+ if(type!=='support'&&previous.unit)d.unit=previous.unit;
+ return d;
+}
+function fresh(){fill(blank(activeType,collect()));}
+function switchType(t){
+ if(busy||t===activeType)return;
+ const from=collect();
+ const hasDraft=Object.hasOwn(drafts,t);
+ const next=hasDraft?drafts[t]:blank(t,{author:from.author,phone:from.phone});
+ if(!confirm(`${typeNames[t]} 유형으로 전환할까요?\n현재 ${typeNames[activeType]} 초안은 별도로 보관됩니다.\n${hasDraft?'선택한 유형의 기존 초안을 불러옵니다.':'선택한 유형의 새 서식을 엽니다.'}`))return;
+ drafts[activeType]=from;
+ fill(next);
+ msg(`${typeNames[t]} · ${hasDraft?'기존 초안을 불러왔습니다. 새 사건이면 [새 사건 시작]을 눌러 주세요.':'새 서식을 열었습니다.'}`);
+}
+$('btnTypeFire').onclick=()=>switchType('fire');
+$('btnTypeFalse').onclick=()=>switchType('false_alarm');
+$('btnTypeSupport').onclick=()=>switchType('support');
 
 function draw() {
   const root = $('photos');
@@ -321,22 +308,26 @@ async function embedded(d) {
 }
 
 function html(d) {
-  d.updated = formatKST();
+  d = {...d, updated: formatKST()};
+  if(d.reportType==='support')return SupportReport.render(d,supportCss);
   const json = JSON.stringify(d).replace(/</g, '\\u003c');
-  return '<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + (d.title || '현장상황보고') + '</title><style>' + css + '</style></head><body><div id="report"></div><script>' + reportCode + '\nFieldReport.mount(' + json + ');<\/script></body></html>';
+  return '<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + String(d.title || '현장상황보고').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])) + '</title><style>' + css + FieldReport.chromeCss + '</style></head><body><div id="report"></div><script>' + reportCode + '\nFieldReport.mount(' + json + ');<\/script></body></html>';
 }
 
 function requireTitle() {
   if (!$('f-title')?.value.trim() || !$('f-address')?.value.trim()) throw Error('제목과 장소를 입력해 주세요.');
+  if(activeType==='support'&&!['진압중','초진','완진'].includes($('f-status').value))throw Error('대응상황(진압중·초진·완진)을 선택해 주세요.');
 }
 
 async function run(fn) {
   if (busy) return;
   busy = true;
-  ['preview', 'publishGh', 'export', 'backup', 'new', 'sample'].forEach(k => { if ($(k)) $(k).disabled = true; });
+  ['preview','publishGh','export','backup','new','sample','btnTypeFire','btnTypeFalse','btnTypeSupport','photoInput','restore','ghConfigBtn'].forEach(k => { if ($(k)) $(k).disabled = true; });
+  const inputs=[...$('form').querySelectorAll('input,textarea,select,button')].filter(el=>!el.disabled);inputs.forEach(el=>el.disabled=true);
   try { await fn(); } catch (e) { msg(e.message || '오류가 발생했습니다.'); } finally {
+    inputs.forEach(el=>el.disabled=false);
     busy = false;
-    ['preview', 'publishGh', 'export', 'backup', 'new', 'sample'].forEach(k => { if ($(k)) $(k).disabled = false; });
+    ['preview','publishGh','export','backup','new','sample','btnTypeFire','btnTypeFalse','btnTypeSupport','photoInput','restore','ghConfigBtn'].forEach(k => { if ($(k)) $(k).disabled = false; });
   }
 }
 
@@ -361,7 +352,7 @@ async function githubError(res, step) {
   };
   return Error(`${step} 실패 (${res.status}): ${tips[res.status] || '잠시 후 다시 시도하세요.'}${data.message ? ' 상세: '+data.message : ''}`);
 }
-async function publishToGitHub(docHtml) {
+async function publishToGitHub(docHtml, reportTitle) {
   let conf;
   try { conf = JSON.parse(localStorage.getItem(ghKey) || '{}'); }
   catch { throw Error('저장된 연동 정보를 읽지 못했습니다. 연동설정에서 다시 저장하세요.'); }
@@ -397,7 +388,7 @@ async function publishToGitHub(docHtml) {
   if (bytes.length > 20 * 1024 * 1024) throw Error('보고서가 20MB를 넘습니다. 사진 수를 줄여 주세요.');
   let bin = '';
   for (let i = 0; i < bytes.length; i += 32768) bin += String.fromCharCode(...bytes.subarray(i, i + 32768));
-  const payload = { message: `현장보고 갱신 (${$('f-title')?.value || '상황보고'})`, content: btoa(bin), branch };
+  const payload = { message: `현장보고 갱신 (${reportTitle || '상황보고'})`, content: btoa(bin), branch };
   if (sha) payload.sha = sha;
   msg('3/3 · GitHub에 보고서를 업로드하고 있습니다.');
   const res = await githubRequest(`${base}/contents/index.html`, {
@@ -409,46 +400,43 @@ async function publishToGitHub(docHtml) {
 }
 
 try {
-  [sample, css, reportCode] = await Promise.all(['default.json', 'style.css', 'report.js'].map(async (u, i) => {
-    const r = await fetch(u);
-    if (!r.ok) throw Error('리소스를 불러오지 못했습니다.');
-    return i === 0 ? r.json() : r.text();
-  }));
-} catch (e) { msg(e.message); return; }
-
+  [sample,css,reportCode,supportCss]=await Promise.all(['default.json','style.css','report.js','support-style.css'].map(async(u,i)=>{const r=await fetch(u+'?v=2.1');if(!r.ok)throw Error('필수 파일을 불러오지 못했습니다: '+u);return i===0?r.json():r.text();}));
+} catch(e){msg(e.message);return;}
 let saved;
-try { saved = JSON.parse(localStorage.getItem(key)); } catch {}
-if (saved && typeof saved === 'object') {
-  fill(saved);
-} else {
-  fill(sample);
+try{db=await openDB();saved=await readDB();}catch{storageOK=false;}
+if(saved&&saved.drafts){
+ for(const [t,d] of Object.entries(saved.drafts)){if(Object.hasOwn(typeNames,t)){try{drafts[t]=normalize({...d,reportType:t});}catch{}}}
+ activeType=validType(saved.activeType);
+}else{
+ // Migrate the previous Emergency_Report text draft; old versions did not store photos.
+ try{const old=JSON.parse(localStorage.getItem(key));if(old&&typeof old==='object'){const d=normalize(old);if(d.title||d.address){drafts[d.reportType]=d;activeType=d.reportType;}}}catch{}
 }
+initialized=true;
+fill(drafts[activeType]||blank(activeType));
 
 $('new').onclick = () => {
-  if (confirm('현재 내용을 비우고 새 사건을 시작할까요?')) {
+  if (confirm(`${typeNames[activeType]}의 현재 내용과 사진을 비우고 새 사건을 시작할까요? 다른 유형의 초안은 유지됩니다.`)) {
     fresh();
     msg('새 사건 서식으로 초기화되었습니다.');
   }
 };
 
 $('sample').onclick = () => {
-  if (confirm('기본 샘플 서식을 불러올까요?')) {
-    fill(sample);
-    msg('샘플 서식을 불러왔습니다.');
+  if (confirm('현재 유형의 빈 기본 서식을 불러올까요? 현재 내용과 사진은 삭제됩니다.')) {
+    fresh();
+    msg('기본 서식을 불러왔습니다.');
   }
 };
 
-$('photoInput').onchange = () => run(async () => {
-  const files = Array.from($('photoInput').files);
-  if (photos.length + files.length > 8) throw Error('사진은 최대 8장입니다.');
-  for (const f of files) {
-    if (!/^image\/(jpeg|png|webp)$/.test(f.type)) throw Error('JPEG/PNG/WebP 이미지만 가능합니다.');
-    photos.push({ src: await compress(f), caption: '현장사진 ' + (photos.length + 1) });
-  }
-  draw();
-  changed();
-  $('photoInput').value = '';
-  msg('사진이 추가되었습니다.');
+$('photoInput').onchange=()=>run(async()=>{
+ try{
+ const files=Array.from($('photoInput').files);if(!files.length)return;
+ if(photos.length+files.length>8)throw Error('사진은 최대 8장입니다.');
+ const additions=[];
+ for(const f of files){if(!/^image\/(jpeg|png|webp)$/.test(f.type))throw Error('JPEG/PNG/WebP 이미지만 가능합니다.');additions.push({src:await compress(f),caption:'현장사진 '+(photos.length+additions.length+1)});}
+ photos.push(...additions);draw();await changed();
+ msg(storageOK?'사진이 추가되고 임시저장되었습니다.':'사진은 추가되었으나 임시저장에 실패했습니다. 백업해 주세요.');
+ }finally{$('photoInput').value='';}
 });
 
 $('preview').onclick = () => run(async () => {
@@ -470,23 +458,26 @@ $('export').onclick = () => run(async () => {
 
 $('publishGh').onclick = () => run(async () => {
   requireTitle();
+  const snapshot=collect();
+  let repo='설정되지 않음';try{repo=JSON.parse(localStorage.getItem(ghKey)||'{}').repo||repo;}catch{}
+  if(!confirm(`배포 전 최종 확인\n\n보고 유형: ${typeNames[snapshot.reportType]}\n제목: ${snapshot.title}\n장소: ${snapshot.address}\n대응상황: ${snapshot.status}\n현장사진: ${snapshot.photos.length}장\n저장소: ${repo}\n\n기존 최신 보고서를 교체합니다. 공개 가능한 내용인지 확인하셨습니까?`)) {msg('배포가 취소되었습니다.');return;}
   msg('보고서와 사진을 준비하고 있습니다.');
-  const doc = html(await embedded(collect()));
-  await publishToGitHub(doc);
+  const doc=html(await embedded(snapshot));
+  await publishToGitHub(doc,snapshot.title);
 });
 
 $('backup').onclick = () => run(async () => {
-  download(JSON.stringify(await embedded(collect()), null, 2), 'application/json', 'fire-draft.json');
+  download(JSON.stringify(await embedded(collect()), null, 2), 'application/json', `emergency-${activeType}-draft.json`);
   msg('초안 백업이 저장되었습니다.');
 });
 
 $('restore').onchange = () => run(async () => {
   const f = $('restore').files[0];
   if (!f) return;
-  const d = JSON.parse(await f.text());
-  fill(d);
-  $('restore').value = '';
-  msg('초안을 불러왔습니다.');
+  try{const d=normalize(JSON.parse(await f.text()));
+  if(!confirm(`${typeNames[d.reportType]} 백업을 불러올까요? 해당 유형의 기존 초안이 교체됩니다.`))return;
+  drafts[activeType]=collect();fill(d);await saveQueue;
+  msg('초안을 불러왔습니다.');}finally{$('restore').value='';}
 });
 
 $('form').onsubmit = e => e.preventDefault();
