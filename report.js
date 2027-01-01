@@ -332,5 +332,5 @@ footer.report-footer .report-update{font-size:13px;color:#6d7882;font-variant-nu
   }
 
   async function printReady(){await Promise.all(Array.from(document.images).map(im=>im.decode().catch(()=>{})));window.print();}
-  return { render, mount, safePhoto, printReady, reportHeader, reportFooter, chromeCss, authorName, phoneDisplay };
+  return { render, mount, safePhoto, printReady, reportHeader, reportFooter, chromeCss, authorName, phoneDisplay, formatDateTime, formatInlineTime };
 })();
