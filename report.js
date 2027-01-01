@@ -63,6 +63,11 @@ window.FieldReport = (() => {
     const contact = phone ? `<span class="report-phone">전화 ${dial ? `<a href="tel:${esc(dial)}">${esc(phone)}</a>` : esc(phone)}</span>` : '';
     return `<footer class="report-footer"><p class="author-contact">작성자: ${esc(author)} ${contact}</p><p class="report-update">최종 업데이트: ${esc(d.updated || '-')}</p></footer>`;
   }
+  // 본문에는 사진을 넣지 않고, 인쇄할 때만 별첨 안내를 표시한다.
+  function printPhotoNotice(photos) {
+    const count=(photos || []).filter(p=>p && safePhoto(p.src)).length;
+    return count ? `<p class="print-photo-notice">※ 현장사진 ${count}장: 별첨 사진대지 참조</p>` : '';
+  }
   // 모든 등록 사진을 인쇄 전용 사진대지에 4장씩 순서대로 배치한다.
   function printPhotoPages(photos) {
     const items=(photos || []).filter(p=>p && safePhoto(p.src));
@@ -75,10 +80,53 @@ window.FieldReport = (() => {
   }
   const chromeCss = `
 /* 지원출동 원본 헤더/푸터 기반 공통 스타일 */
-/* V2.4: 본문은 유지하고 인쇄 시에만 별도 A4 사진대지를 추가한다. */
-.print-photo-page{display:none!important}
+/* V2.5: 인쇄 본문에는 사진 안내만, 사진은 별첨에 출력한다. */
+.print-photo-page,.print-photo-notice{display:none!important}
 @media print{
- .photo-strip{display:none!important}
+ .gallery,.photo-strip,.photo-empty{display:none!important}
+ .print-photo-notice{display:block!important;font-size:11px;line-height:1.4;color:#464c53;border:1px solid #cdd1d5;border-radius:4px;margin:4px 0 6px;padding:5px 8px;break-inside:avoid}
+ /* 여백과 글자 크기는 인쇄에만 적용한다. 정보량이 많으면 자연스럽게 다음 장으로 이어진다. */
+ html,body{background:#fff!important}
+ main.wrap{padding:0!important;max-width:none}
+ main.wrap .intro{padding:8px 0!important}
+ main.wrap .report-title,main.wrap h1{font-size:24px!important;line-height:1.25}
+ main.wrap .title-row{gap:10px}
+ main.wrap .eyebrow{font-size:9px;margin:0 0 5px}
+ main.wrap .stats{margin:6px 0!important;gap:6px!important}
+ main.wrap .stats>div,main.wrap .response-times .time-card{padding:6px 9px;box-shadow:none}
+ main.wrap .stats small,main.wrap .time-card small{font-size:10px}
+ main.wrap .stats strong{margin:3px 0!important;font-size:15px;line-height:1.3}
+ main.wrap .time-main{font-size:19px!important;color:#0b50d0!important}
+ main.wrap .date-sub{font-size:10px!important;line-height:1.2}
+ main.wrap .response-times{margin:6px 0;gap:6px}
+ main.wrap .summary-stats .summary-value{font-size:18px!important}
+ main.wrap .panel{padding:9px;box-shadow:none;overflow-wrap:anywhere}
+ main.wrap .panel h2,main.wrap .panel h3{font-size:15px;line-height:1.3;margin:0 0 7px}
+ main.wrap .report-grid{gap:8px}
+ main.wrap .crew-highlight-panel{margin:8px 0!important}
+ main.wrap .crew-grid{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:6px;margin-top:6px}
+ main.wrap .crew-card{padding:7px;min-width:0}
+ main.wrap .crew-card h4{font-size:11px;margin:0 0 3px}
+ main.wrap .crew-card p,main.wrap .agency-note p{font-size:12px;line-height:1.35;white-space:pre-wrap}
+ main.wrap .agency-note{padding:6px 8px;margin-top:6px}
+ main.wrap .agency-note strong{font-size:10px;margin:0 0 3px}
+ main.wrap .crew-highlight-panel>div:not(.crew-grid):not(.agency-note){padding:7px!important;margin-top:4px!important}
+ main.wrap .crew-highlight-panel>div:not(.crew-grid):not(.agency-note) p{font-size:12px!important;line-height:1.35!important}
+ main.wrap dl{font-size:12px;line-height:1.35;grid-template-columns:65px minmax(0,1fr);gap:4px 7px;margin-bottom:4px!important}
+ main.wrap dt,main.wrap dd{padding:4px 0}
+ main.wrap .panel iframe{height:27mm!important}
+ main.wrap .map-links{display:none!important}
+ main.wrap .situation{font-size:12px!important;line-height:1.4;margin:0}
+ main.wrap .damage-panel{margin-top:8px}
+ main.wrap .investigation-grid{gap:5px 10px;grid-template-columns:repeat(3,minmax(0,1fr))}
+ main.wrap .investigation-grid>div{padding-bottom:4px;min-width:0}
+ main.wrap .investigation-grid small{font-size:10px}
+ main.wrap .investigation-grid strong{font-size:12px;line-height:1.35;margin-top:3px!important;white-space:pre-wrap;overflow-wrap:anywhere}
+ main.wrap .source-note{font-size:10px;margin:5px 0 0!important}
+ main.wrap .panel[style*="margin-bottom"]{margin-bottom:8px!important}
+ main.wrap footer.report-footer{padding:6px 0!important}
+ main.wrap footer.report-footer p{margin:3px 0 0}
+
  .print-photo-page{display:block!important;page-break-before:always;break-before:page;page-break-inside:avoid;break-inside:avoid;box-sizing:border-box;width:100%;height:252mm;padding:0;color:#131416;background:#fff}
  .print-sheet-heading{display:flex;align-items:baseline;justify-content:space-between;gap:4mm;border-bottom:1px solid #cdd1d5;padding-bottom:3mm;margin-bottom:5mm}
  .print-sheet-heading h2{font-size:16pt;line-height:1.3;margin:0;color:#131416}
@@ -143,7 +191,6 @@ footer.report-footer .report-update{font-size:13px;color:#6d7882;font-variant-nu
       <section class="gallery" id="galleryContainer" aria-label="현장기록사진" style="${isFalse ? 'height:320px;' : ''}">
         <img id="scene" src="${esc(photos[0].src)}" alt="${esc(photos[0].caption)}">
         <div class="photo-shade"></div>
-        <figure class="print-photo"><img src="${esc(photos[0].src)}" alt="${esc(photos[0].caption)}"><figcaption>${esc(photos[0].caption)}</figcaption></figure>
         <div class="photo-caption" style="${isFalse ? 'bottom:14px;left:14px;' : ''}">
           <span style="${isFalse ? 'font-size:12px;' : ''}">현장기록사진 <b id="photoCount">01 / ${String(photos.length).padStart(2, '0')}</b></span>
           <p id="caption" style="${isFalse ? 'font-size:14px;margin:4px 0 0;' : ''}">${esc(photos[0].caption)}</p>
@@ -154,7 +201,7 @@ footer.report-footer .report-update{font-size:13px;color:#6d7882;font-variant-nu
           <button id="next" title="다음" style="${isFalse ? 'min-width:38px;height:38px;' : ''}">▶</button>
         </div>
       </section>
-    ` : (isFalse ? '' : '<section class="panel">현장사진 등록 전</section>');
+    ` : (isFalse ? '' : '<section class="panel photo-empty">현장사진 등록 전</section>');
 
     const footerHtml = reportFooter(d);
 
@@ -179,7 +226,7 @@ footer.report-footer .report-update{font-size:13px;color:#6d7882;font-variant-nu
             ${cell('현재 상태', 'status')}
           </section>
 
-          ${galleryHtml}
+          ${galleryHtml}${printPhotoNotice(photos)}
 
           <section class="panel crew-highlight-panel" style="margin:20px 0 24px;">
             <p class="eyebrow">01 · 출동대 현황</p>
@@ -228,7 +275,7 @@ footer.report-footer .report-update{font-size:13px;color:#6d7882;font-variant-nu
           ${cell('선착대 도착', 'arrival')}
         </section>
 
-        ${galleryHtml}
+        ${galleryHtml}${printPhotoNotice(photos)}
 
         <section class="stats" aria-label="화재 진압 시각 현황" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;width:100%;min-width:0;margin:16px 0 24px;">
           ${cell('초진 시각', 'knockdown')}
@@ -359,5 +406,5 @@ footer.report-footer .report-update{font-size:13px;color:#6d7882;font-variant-nu
   }
 
   async function printReady(){await Promise.all(Array.from(document.images).map(im=>im.decode().catch(()=>{})));window.print();}
-  return { render, mount, safePhoto, printReady, reportHeader, reportFooter, chromeCss, authorName, phoneDisplay, formatDateTime, formatInlineTime, printPhotoPages };
+  return { render, mount, safePhoto, printReady, reportHeader, reportFooter, chromeCss, authorName, phoneDisplay, formatDateTime, formatInlineTime, printPhotoPages, printPhotoNotice };
 })();

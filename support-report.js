@@ -21,7 +21,6 @@ window.SupportReport = (() => {
         gallery = `<section class="gallery">
           <img id="scene" src="${esc(d.photos[0].src)}" alt="${esc(d.photos[0].caption)}">
           <div class="photo-shade"></div>
-          <figure class="print-photo"><img src="${esc(d.photos[0].src)}" alt="${esc(d.photos[0].caption)}"><figcaption>${esc(d.photos[0].caption)}</figcaption></figure>
           <div class="photo-caption">
             <span>현장기록사진 <b id="photoCount">01 / ${String(count).padStart(2,'0')}</b></span>
             <p id="caption">${esc(d.photos[0].caption)}</p>
@@ -42,7 +41,7 @@ window.SupportReport = (() => {
       const summaryCard = (label, value, detail='') => `<div><small>${label}</small><strong class="summary-value">${esc(value || '확인 중')}</strong>${detail ? `<span>${esc(detail)}</span>` : ''}</div>`;
       return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(d.title)} | 계룡소방서 현장대응단</title><style>${css}${FieldReport.chromeCss}</style></head><body>${FieldReport.reportHeader('printReady()')}<main class="wrap">
       <div class="intro"><p class="eyebrow">FIRE INCIDENT BRIEFING</p><div class="title-row"><h1>${esc(d.title)}<br><span>${esc(d.subtitle)}</span></h1><div class="complete"><strong>${esc(d.status)}</strong></div></div><p class="subtitle">${esc(d.target)} · ${esc(address)}</p></div>
-      ${gallery}
+      ${gallery}${FieldReport.printPhotoNotice(d.photos)}
       <section class="response-times" aria-label="주요 대응 시각">${timeCard('출동 지령',dispatchStr)}${timeCard('초진일시',knockdownStr)}${timeCard('완진일시',outStr)}</section>
       <section class="stats summary-stats" aria-label="핵심 상황정보">${summaryCard('대응상황',d.status,'현장 상태')}${summaryCard('지원 출동',d.unit,d.crew)}${summaryCard('인명피해',d.casualties,'상황보고 기준')}${summaryCard('관할소방서',d.jurisdiction)}</section>
       <div class="report-grid"><section class="panel"><p class="eyebrow">01 · INCIDENT OVERVIEW</p><h2>발생장소 및 현황</h2><dl><dt>주소</dt><dd>${esc(address)}</dd>${map}<dt>대상물</dt><dd>${esc(d.target)}</dd><dt>재난상황</dt><dd>${esc(d.situation)}</dd><dt>인명피해</dt><dd>${esc(d.casualties || '확인 중')}</dd><dt>원인</dt><dd>${esc(d.damage || '조사 중')}</dd></dl></section>

@@ -405,7 +405,7 @@ async function publishToGitHub(docHtml, reportTitle) {
 }
 
 try {
-  [sample,css,reportCode,supportCss]=await Promise.all(['default.json','style.css','report.js','support-style.css'].map(async(u,i)=>{const r=await fetch(u+'?v=2.4');if(!r.ok)throw Error('필수 파일을 불러오지 못했습니다: '+u);return i===0?r.json():r.text();}));
+  [sample,css,reportCode,supportCss]=await Promise.all(['default.json','style.css','report.js','support-style.css'].map(async(u,i)=>{const r=await fetch(u+'?v=2.5');if(!r.ok)throw Error('필수 파일을 불러오지 못했습니다: '+u);return i===0?r.json():r.text();}));
 } catch(e){msg(e.message);return;}
 let saved;
 try{db=await openDB();saved=await readDB();}catch{storageOK=false;}
